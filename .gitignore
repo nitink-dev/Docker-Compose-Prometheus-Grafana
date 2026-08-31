@@ -1,0 +1,4 @@
+.env
+alertmanager/alertmanager.yml
+backups/
+.DS_Store

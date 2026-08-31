@@ -1,0 +1,190 @@
+# =============================================================================
+# Prometheus alert rules
+# Location on VM: /opt/monitoring/prometheus/rules/alerts.yml
+# Loaded via rule_files glob in prometheus.yml. Reload after edits:
+#   curl -X POST http://127.0.0.1:9090/-/reload
+# Every rule below is explained in MONITORING_IMPLEMENTATION.md Section 25.
+# =============================================================================
+
+groups:
+
+  # ---------------------------------------------------------------------------
+  # Infrastructure (host-level, from Node Exporter)
+  # ---------------------------------------------------------------------------
+  - name: infrastructure
+    rules:
+
+      - alert: InstanceDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Target {{ $labels.job }}/{{ $labels.instance }} is down"
+          description: "Prometheus has not been able to scrape {{ $labels.instance }} (job {{ $labels.job }}) for 2 minutes."
+
+      - alert: HostHighCpuLoad
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU load on {{ $labels.instance }}"
+          description: "CPU usage has been above 85% for 10 minutes (current: {{ $value | printf \"%.1f\" }}%)."
+
+      - alert: HostCriticalCpuLoad
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical CPU load on {{ $labels.instance }}"
+          description: "CPU usage has been above 95% for 5 minutes (current: {{ $value | printf \"%.1f\" }}%)."
+
+      - alert: HostHighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage has been above 85% for 10 minutes (current: {{ $value | printf \"%.1f\" }}%)."
+
+      - alert: HostCriticalMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical memory usage on {{ $labels.instance }}"
+          description: "Memory usage has been above 95% for 5 minutes (current: {{ $value | printf \"%.1f\" }}%)."
+
+      - alert: HostDiskAlmostFull
+        expr: (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"})) * 100 > 85
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk almost full on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+          description: "Filesystem {{ $labels.mountpoint }} is above 85% used (current: {{ $value | printf \"%.1f\" }}%)."
+
+      - alert: HostDiskCriticallyFull
+        expr: (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"})) * 100 > 95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Disk critically full on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+          description: "Filesystem {{ $labels.mountpoint }} is above 95% used (current: {{ $value | printf \"%.1f\" }}%)."
+
+      - alert: HostFilesystemReadOnly
+        expr: node_filesystem_readonly{fstype!~"tmpfs|overlay"} == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Filesystem read-only on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+          description: "The filesystem at {{ $labels.mountpoint }} has been remounted read-only, usually indicating disk errors."
+
+      - alert: HostHighLoadAverage
+        expr: node_load5 / count without (cpu, mode) (node_cpu_seconds_total{mode="idle"}) > 2
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High load average on {{ $labels.instance }}"
+          description: "5-minute load average is more than double the number of CPU cores for 15 minutes."
+
+  # ---------------------------------------------------------------------------
+  # Docker containers (from cAdvisor)
+  # ---------------------------------------------------------------------------
+  - name: docker
+    rules:
+
+      - alert: ContainerDown
+        expr: absent(container_last_seen{name!=""}) == 0 and time() - container_last_seen{name!=""} > 120
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Container {{ $labels.name }} appears unavailable"
+          description: "cAdvisor has not seen a heartbeat from container {{ $labels.name }} in over 2 minutes."
+
+      - alert: ContainerRestartingRepeatedly
+        expr: increase(container_start_time_seconds{name!=""}[15m]) > 0 and rate(container_start_time_seconds{name!=""}[15m]) > 0.003
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} is restarting repeatedly"
+          description: "Container {{ $labels.name }} has restarted multiple times in the last 15 minutes."
+
+      - alert: ContainerHighCpuUsage
+        expr: sum by (name) (rate(container_cpu_usage_seconds_total{name!=""}[5m])) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage in container {{ $labels.name }}"
+          description: "Container {{ $labels.name }} CPU usage has been above 85% for 10 minutes (current: {{ $value | printf \"%.1f\" }}%)."
+
+      - alert: ContainerHighMemoryUsage
+        expr: (sum by (name) (container_memory_working_set_bytes{name!=""}) / sum by (name) (container_spec_memory_limit_bytes{name!=""} > 0)) * 100 > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage in container {{ $labels.name }}"
+          description: "Container {{ $labels.name }} is using more than 90% of its memory limit."
+
+  # ---------------------------------------------------------------------------
+  # Monitoring stack self-health
+  # ---------------------------------------------------------------------------
+  - name: monitoring-stack
+    rules:
+
+      - alert: PrometheusTargetMissing
+        expr: up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus target down: {{ $labels.job }}"
+          description: "A scrape target for job {{ $labels.job }} has been unreachable for 5 minutes."
+
+      - alert: PrometheusScrapeFailure
+        expr: increase(prometheus_target_scrapes_exceeded_body_size_limit_total[10m]) > 0
+          or increase(prometheus_target_scrapes_sample_out_of_order_total[10m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus scrape irregularities detected"
+          description: "Prometheus reported scrape errors (oversized body or out-of-order samples) in the last 10 minutes."
+
+      - alert: PrometheusRuleEvaluationFailures
+        expr: increase(prometheus_rule_evaluation_failures_total[10m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus rule evaluation failures"
+          description: "Prometheus failed to evaluate one or more alerting/recording rules in the last 10 minutes."
+
+      - alert: PrometheusConfigReloadFailed
+        expr: prometheus_config_last_reload_successful == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus configuration reload failed"
+          description: "The last attempt to reload Prometheus configuration failed. Running config may be stale."
+
+      - alert: AlertmanagerDown
+        expr: up{job="alertmanager"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alertmanager is down"
+          description: "Prometheus cannot reach Alertmanager, so alert notifications will not be delivered."
