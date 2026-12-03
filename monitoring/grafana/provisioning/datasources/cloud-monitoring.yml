@@ -1,0 +1,34 @@
+# =============================================================================
+# Grafana datasource: Google Cloud Monitoring (Ops Agent metrics from the VMs)
+# Data flow: VMs -> Ops Agent -> Cloud Monitoring -> Grafana (queries it here)
+#
+# Auth option A (default): Grafana runs on a GCE VM whose attached service
+#   account has roles/monitoring.viewer. No key file needed.
+# Auth option B: Grafana runs elsewhere. Create a service account with
+#   roles/monitoring.viewer, download its JSON key to
+#   ./secrets/gcp-sa.json (git-ignored), mount it into the grafana container
+#   (see docker-compose.yml comment) and switch to the JWT block below.
+# =============================================================================
+apiVersion: 1
+
+datasources:
+  - name: Google Cloud Monitoring
+    type: stackdriver
+    access: proxy
+    editable: false
+    jsonData:
+      authenticationType: gce          # option A
+      defaultProject: YOUR_GCP_PROJECT_ID
+
+  # --- Option B: service-account key file (uncomment, remove option A) ---
+  # - name: Google Cloud Monitoring
+  #   type: stackdriver
+  #   access: proxy
+  #   editable: false
+  #   jsonData:
+  #     authenticationType: jwt
+  #     tokenUri: https://oauth2.googleapis.com/token
+  #     clientEmail: SA_NAME@YOUR_GCP_PROJECT_ID.iam.gserviceaccount.com
+  #     defaultProject: YOUR_GCP_PROJECT_ID
+  #   secureJsonData:
+  #     privateKey: $__file{/etc/grafana/secrets/gcp-sa-private-key.pem}

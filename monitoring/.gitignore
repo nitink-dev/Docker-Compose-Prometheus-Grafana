@@ -1,0 +1,27 @@
+# Secrets - never commit real environment values
+.env
+.env.*
+!.env.example
+
+# Backups produced by scripts/backup.sh
+backups/
+*.tar.gz
+
+# Local override files
+docker-compose.override.yml
+
+# Generated from alertmanager.yml.template by scripts/install.sh / update.sh
+alertmanager/alertmanager.yml
+
+# OS / editor noise
+.DS_Store
+*.swp
+*~
+
+# Logs
+*.log
+
+# GCP service account keys
+secrets/
+*.pem
+*sa*.json

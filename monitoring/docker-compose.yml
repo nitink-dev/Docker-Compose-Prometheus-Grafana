@@ -1,0 +1,204 @@
+version: "3.9"
+
+# =============================================================================
+# Monitoring Stack: Prometheus + Grafana + Node Exporter + cAdvisor + Alertmanager
+# Single-VM, Docker Compose based. See MONITORING_IMPLEMENTATION.md for details.
+# =============================================================================
+
+networks:
+  monitoring:
+    name: ${NETWORK_NAME:-monitoring}
+    driver: bridge
+
+volumes:
+  prometheus_data:
+    name: ${PROJECT_NAME:-monitoring}_prometheus_data
+  grafana_data:
+    name: ${PROJECT_NAME:-monitoring}_grafana_data
+  alertmanager_data:
+    name: ${PROJECT_NAME:-monitoring}_alertmanager_data
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # Prometheus - metrics collection, storage, alert rule evaluation
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: ${PROJECT_NAME:-monitoring}_prometheus
+    restart: unless-stopped
+    user: "65534:65534" # nobody:nogroup (Prometheus image default, run explicitly)
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}"
+      - "--storage.tsdb.retention.size=${PROMETHEUS_STORAGE_SIZE:-0}"
+      - "--web.enable-lifecycle"
+      - "--web.console.libraries=/usr/share/prometheus/console_libraries"
+      - "--web.console.templates=/usr/share/prometheus/consoles"
+      # NOTE: --web.enable-admin-api is intentionally NOT set (blocks remote TSDB
+      # deletion via API). See MONITORING_IMPLEMENTATION.md Security section.
+    networks:
+      - monitoring
+    ports:
+      # Bound to loopback by default so it is NOT reachable from the internet.
+      # Change to "9090:9090" only if you understand the exposure implications
+      # documented in the implementation guide (Section 11/12).
+      - "${PROMETHEUS_BIND_ADDRESS:-127.0.0.1}:9090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/healthy || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    depends_on:
+      alertmanager:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------------------
+  # Grafana - dashboards and visualization, Prometheus datasource auto-provisioned
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: ${PROJECT_NAME:-monitoring}_grafana
+    restart: unless-stopped
+    user: "472:472" # grafana image default UID/GID, set explicitly
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_ALLOW_ORG_CREATE: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
+      GF_SERVER_DOMAIN: ${GRAFANA_DOMAIN:-localhost}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_LOG_LEVEL: warn
+      TZ: ${TIMEZONE:-UTC}
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: ${TIMEZONE:-UTC}
+    networks:
+      - monitoring
+    ports:
+      # Grafana is the one UI meant for humans; still recommend fronting it
+      # with a reverse proxy + HTTPS rather than exposing this port directly.
+      - "${GRAFANA_BIND_ADDRESS:-0.0.0.0}:3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------------------
+  # Node Exporter - host-level OS metrics (CPU, memory, disk, network, etc.)
+  # ---------------------------------------------------------------------------
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: ${PROJECT_NAME:-monitoring}_node_exporter
+    restart: unless-stopped
+    pid: host
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+      - "--collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs)$$"
+    networks:
+      - monitoring
+    # No published ports: scraped internally by Prometheus only.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9100/metrics >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------------------
+  # cAdvisor - per-container resource usage and performance metrics
+  # ---------------------------------------------------------------------------
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: ${PROJECT_NAME:-monitoring}_cadvisor
+    restart: unless-stopped
+    privileged: false
+    devices:
+      - /dev/kmsg:/dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    networks:
+      - monitoring
+    # No published ports: scraped internally by Prometheus only.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------------------------------------------------------------------------
+  # Alertmanager - routes and dispatches alerts fired by Prometheus rules
+  # ---------------------------------------------------------------------------
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: ${PROJECT_NAME:-monitoring}_alertmanager
+    restart: unless-stopped
+    user: "65534:65534"
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    networks:
+      - monitoring
+    # No published ports: internal only. Access via `docker compose exec` or
+    # temporarily port-forward for troubleshooting. See runbook.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9093/-/healthy || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
