@@ -103,3 +103,30 @@ Authentication has two options:
 - Cloud Monitoring API reads are billed per request on large volumes; keep
   dashboard refresh intervals reasonable (e.g. 1 min or more).
 - This was not tested against a live GCP project. Verify with "Save & test".
+
+## 8. Ready-made dashboard: GCE VM Instance Monitoring
+
+`dashboards/gce-vm-cloud-monitoring.json` is provisioned automatically into
+the Grafana folder "Monitoring". It was converted from an exported dashboard
+(`json.md`, which had every line commented out with `//`, so it could not be
+imported as-is). It has 10 charts: CPU utilization, uptime, disk read/write
+operations and bytes, received packets, NAT sent packets, network received
+and sent bytes.
+
+Changes made during conversion:
+- Removed the fixed time range (now last 24h, refresh 1m) and the hard-coded
+  datasource/project selections, so it works with whatever datasource and
+  project you pick in the dropdowns at the top.
+- Uptime panel used a `$Instance` variable that did not exist; it now shows
+  all instances like the other panels.
+- CPU panel was hiding every VM except one (`eh-google-viewer-001`); removed.
+- Removed the unused `query0` variable (a list of service names, not VMs).
+- Converted the old-style `metrics` queries to the current query format and
+  set proper units (percent, ops, bytes/s).
+
+Note: these are Compute Engine metrics (`compute.googleapis.com/...`), which
+exist for every GCE VM without the Ops Agent. Ops Agent metrics
+(`agent.googleapis.com/...`, memory and disk usage) are not in this dashboard.
+
+Not verified against live data: it needs a real GCP project and credentials,
+which were not available here.
