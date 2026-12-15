@@ -1312,9 +1312,8 @@
         "refresh": 1,
         "multi": true,
         "includeAll": true,
-        "allValue": ".*",
         "sort": 1,
-        "regex": "",
+        "regex": "/(dicom-receiver|dicom-enrich|lis-conn|database|lis-req|export-service|email|ibex|config|admin|delete|adt|cancel|techcyte|hl7)/",
         "options": [],
         "current": {
           "text": "All",
