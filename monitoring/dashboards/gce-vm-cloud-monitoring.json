@@ -1292,98 +1292,34 @@
         "type": "query"
       },
       {
-        "current": {
-          "text": [
-            "eh-dp-dicom-receiver"
-          ],
-          "value": [
-            "eh-dp-dicom-receiver"
-          ]
-        },
-        "includeAll": true,
-        "multi": true,
+        "type": "query",
         "name": "query0",
-        "options": [
-          {
-            "selected": true,
-            "text": "eh-dp-dicom-receiver",
-            "value": "eh-dp-dicom-receiver"
-          },
-          {
-            "selected": false,
-            "text": "eh-dp-dicom-enricher",
-            "value": "eh-dp-dicom-enricher"
-          },
-          {
-            "selected": false,
-            "text": "eh-dp-lis-connector",
-            "value": "eh-dp-lis-connector"
-          },
-          {
-            "selected": false,
-            "text": "eh-dp-database-connector",
-            "value": "eh-dp-database-connector"
-          },
-          {
-            "selected": false,
-            "text": "eh-dp-lis-request-generator",
-            "value": "eh-dp-lis-request-generator"
-          },
-          {
-            "selected": false,
-            "text": "eh-dp-export-service",
-            "value": "eh-dp-export-service"
-          },
-          {
-            "selected": false,
-            "text": "eh-dp-email-service",
-            "value": "eh-dp-email-service"
-          },
-          {
-            "selected": false,
-            "text": "eh-ibex-adapter",
-            "value": "eh-ibex-adapter"
-          },
-          {
-            "selected": false,
-            "text": "eh-dp-config-server",
-            "value": "eh-dp-config-server"
-          },
-          {
-            "selected": false,
-            "text": "eh-admin-service",
-            "value": "eh-admin-service"
-          },
-          {
-            "selected": false,
-            "text": "eh-dp-delete-service",
-            "value": "eh-dp-delete-service"
-          },
-          {
-            "selected": false,
-            "text": "eh-adt-service",
-            "value": "eh-adt-service"
-          },
-          {
-            "selected": false,
-            "text": "eh-cancel-service",
-            "value": "eh-cancel-service"
-          },
-          {
-            "selected": false,
-            "text": "eh-techcyte-adapter",
-            "value": "eh-techcyte-adapter"
-          },
-          {
-            "selected": false,
-            "text": "eh-hl7-connector",
-            "value": "eh-hl7-connector"
-          }
-        ],
-        "query": "eh-dp-dicom-receiver,\neh-dp-dicom-enricher,\neh-dp-lis-connector,\neh-dp-database-connector,\neh-dp-lis-request-generator,\neh-dp-export-service,\neh-dp-email-service,\neh-ibex-adapter,\neh-dp-config-server,\neh-admin-service,\neh-dp-delete-service,\neh-adt-service,\neh-cancel-service,\neh-techcyte-adapter,\neh-hl7-connector",
-        "type": "custom",
         "label": "VM Instances",
-        "allValue": ".*"
+        "datasource": {
+          "type": "stackdriver",
+          "uid": "$datasource"
+        },
+        "query": {
+          "selectedQueryType": "labelValues",
+          "selectedService": "compute.googleapis.com",
+          "selectedMetricType": "compute.googleapis.com/instance/cpu/utilization",
+          "labelKey": "metric.label.instance_name",
+          "projectName": "$project",
+          "projects": [],
+          "sloServices": [],
+          "selectedSLOService": ""
+        },
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "sort": 1,
+        "regex": "",
+        "options": [],
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
       }
     ]
   },
